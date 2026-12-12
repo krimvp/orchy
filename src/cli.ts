@@ -231,7 +231,7 @@ function emit(event: RunEvent): void {
   else report(event);
 }
 
-function finish(state: RunState): never {
+async function finish(state: RunState): Promise<never> {
   if (!events) {
     console.log(JSON.stringify(state, null, 2));
     if (state.status === "waiting") {
@@ -242,6 +242,12 @@ function finish(state: RunState): never {
       console.error(`\nanswer with: orchy resume ${state.runId} '<json value>'${shape}`);
     }
   }
+  // An empty write completes after earlier writes to the same stream.
+  // The process can then exit even if a component left open handles.
+  await Promise.all([
+    new Promise<void>((done) => process.stdout.write("", () => done())),
+    new Promise<void>((done) => process.stderr.write("", () => done())),
+  ]);
   if (state.status === "failed") process.exit(EXIT.failed);
   process.exit(state.status === "waiting" ? EXIT.waiting : EXIT.done);
 }
@@ -296,7 +302,7 @@ try {
     };
     const flow = await read(first);
     watchForSignals();
-    finish(await run(flow, options));
+    await finish(await run(flow, options));
   }
 
   if (command === "resume") {
@@ -311,7 +317,7 @@ try {
       }
     }
     watchForSignals(first);
-    finish(await resume(first, value, options));
+    await finish(await resume(first, value, options));
   }
 
   if (command === "check") {

@@ -154,6 +154,33 @@ test("a directory, or a file that is not a flow file, is refused with the file t
 
 const GO = { type: "object", required: ["go"], properties: { go: { type: "boolean" } } };
 
+test("orchy run writes the whole state and notes to pipes before it exits", () => {
+  const root = project();
+  const large = 256 * 1024;
+  const noisy = {
+    name: "noisy",
+    steps: [{
+      id: "work",
+      kind: "call",
+      command: `node -e 'process.stderr.write("x".repeat(${large})); console.log(JSON.stringify({text: "y".repeat(${large})}))'`,
+      returns: { type: "object", required: ["text"], properties: { text: { type: "string" } } },
+    }],
+  };
+  writeFileSync(join(root, "noisy.yaml"), formatFlow(noisy as never));
+
+  const done = orchy(root, "run", "noisy.yaml");
+  assert.equal(done.status, 0, done.error);
+  assert.equal(JSON.parse(done.stdout).steps.work.value.text.length, large);
+  assert.equal(done.stderr.match(/work │ (x+)/)?.[1]?.length, large);
+  assert.match(done.stderr, /— done\n$/);
+
+  const streamed = orchy(root, "run", "noisy.yaml", "--events");
+  assert.equal(streamed.status, 0, streamed.error);
+  const events = streamed.stdout.trimEnd().split("\n").map((line) => JSON.parse(line));
+  assert.equal(events.find((event) => event.type === "output").text.length, large);
+  assert.equal(events.at(-1)?.type, "run_end");
+});
+
 test("orchy runs says why a run failed, and for whom a run waits", () => {
   const root = project();
   writeFileSync(join(root, "boom.ts"), 'export default () => { throw new Error("boom"); };\n');
